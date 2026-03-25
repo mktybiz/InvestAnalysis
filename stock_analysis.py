@@ -142,9 +142,8 @@ def generate_summary_table(stock_obj, hist, output_dir, price_col='Adj Close', t
     # Format index to just YYYY
     summary.index = summary.index.year
     
-    # Sort descending by year is usually good for financial data, but prompt says "Past 10 years ... table".
-    # Usually ascending is standard for time series. Reference: "Past 10 years annual table".
-    # Let's keep it ascending (2014, 2015...).
+    # Sort descending by year to show the latest year first
+    summary = summary.sort_index(ascending=False)
     
     # Rounding
     summary = summary.round(2)
