@@ -16,8 +16,7 @@ st.title("株価分析ダッシュボード")
 st.sidebar.header("入力設定")
 
 # Default example tickers (approx 15 mix of JP and US)
-default_tickers = """
-2914
+default_tickers = """2914
 8316
 8058
 3231
@@ -27,7 +26,6 @@ default_tickers = """
 8031
 8306
 4503
-9977
 4188
 8018
 8766
