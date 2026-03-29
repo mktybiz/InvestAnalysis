@@ -16,20 +16,15 @@ st.title("株価分析ダッシュボード")
 st.sidebar.header("入力設定")
 
 # Default example tickers (approx 15 mix of JP and US)
-default_tickers = """2914
-8316
-8058
-3231
-1928
-8725
-5947
-8031
-8306
-4503
-4188
-8018
-8766
-8725
+default_tickers = """7203,6358
+2914,400
+5903,1500
+4502,100
+5401,1000
+6925,76
+8766,100
+9101,100
+9432,1000
 """
 
 # Initialize session state for ticker input
@@ -37,25 +32,34 @@ if "ticker_input" not in st.session_state:
     st.session_state.ticker_input = default_tickers
 
 st.sidebar.subheader("リストの保存・読み込み")
+
+# ファイル名入力の追加
+filename_input = st.sidebar.text_input("ファイル名", value="saved_tickers.txt")
+
 col1, col2 = st.sidebar.columns(2)
 
 with col1:
     if st.button("💾 保存", use_container_width=True):
-        with open("saved_tickers.txt", "w", encoding="utf-8") as f:
-            f.write(st.session_state.ticker_input)
-        st.sidebar.success("保存しました")
+        if filename_input.strip() == "":
+            st.sidebar.error("ファイル名を入力してください")
+        else:
+            with open(filename_input, "w", encoding="utf-8") as f:
+                f.write(st.session_state.ticker_input)
+            st.sidebar.success(f"{filename_input} に保存しました")
 
 with col2:
     if st.button("📂 読込", use_container_width=True):
-        if os.path.exists("saved_tickers.txt"):
-            with open("saved_tickers.txt", "r", encoding="utf-8") as f:
+        if filename_input.strip() == "":
+            st.sidebar.error("ファイル名を入力してください")
+        elif os.path.exists(filename_input):
+            with open(filename_input, "r", encoding="utf-8") as f:
                 st.session_state.ticker_input = f.read()
-            st.sidebar.success("読み込みました")
+            st.sidebar.success(f"{filename_input} を読み込みました")
         else:
-            st.sidebar.error("保存されたファイルがありません")
+            st.sidebar.error(f"{filename_input} がありません")
 
 ticker_input = st.sidebar.text_area(
-    "証券コードを入力 (1行に1つ、またはカンマ区切)", 
+    "証券コード, 持ち株数 を入力 (1行に1つ)", 
     key="ticker_input",
     height=200
 )
@@ -64,14 +68,24 @@ use_adj_close = st.sidebar.checkbox("調整後終値を使用する", value=True
 # Main Logic
 if ticker_input:
     # Parse inputs
-    # Replace commas with newlines, split by newline, strip whitespace
-    raw_tickers = [t.strip() for t in ticker_input.replace(',', '\n').split('\n') if t.strip()]
+    parsed_inputs = []
+    for line in ticker_input.split('\n'):
+        if not line.strip(): continue
+        parts = [p.strip() for p in line.split(',')]
+        ticker_str = parts[0]
+        shares = 0.0
+        if len(parts) > 1:
+            try:
+                shares = float(parts[1])
+            except ValueError:
+                pass
+        parsed_inputs.append((ticker_str, shares))
     
-    if not raw_tickers:
+    if not parsed_inputs:
         st.info("証券コードを入力してください。")
         st.stop()
 
-    st.write(f"**分析対象 ({len(raw_tickers)}銘柄):** {', '.join(raw_tickers)}")
+    st.write(f"**分析対象 ({len(parsed_inputs)}銘柄):** {', '.join([t for t, s in parsed_inputs])}")
     
     # Analyze all tickers
     # We will fetch sequentially. For 15 stocks it might take a moment.
@@ -87,11 +101,11 @@ if ticker_input:
     # It is cleaner to iterate and calculate index.
     
     # We can use batches.
-    for i in range(0, len(raw_tickers), cols_per_row):
+    for i in range(0, len(parsed_inputs), cols_per_row):
         cols = st.columns(cols_per_row)
-        batch_tickers = raw_tickers[i:i+cols_per_row]
+        batch_inputs = parsed_inputs[i:i+cols_per_row]
         
-        for j, ticker_str in enumerate(batch_tickers):
+        for j, (ticker_str, shares) in enumerate(batch_inputs):
             with cols[j]:
                 # 1. Convert Ticker
                 target_ticker = stock_analysis.get_ticker_symbol(ticker_str)
@@ -116,6 +130,30 @@ if ticker_input:
                     if price_col not in hist.columns and 'Close' in hist.columns:
                          price_col = 'Close'
                          price_label = '終値'
+                         
+                    # --- HOLDING METRICS ---
+                    if not hist.empty and shares > 0:
+                        current_price = float(hist[price_col].iloc[-1])
+                        prev_1d_price = float(hist[price_col].iloc[-2]) if len(hist) > 1 else current_price
+                        prev_1w_price = float(hist[price_col].iloc[-6]) if len(hist) > 5 else current_price
+                        prev_1m_price = float(hist[price_col].iloc[-22]) if len(hist) > 21 else current_price
+
+                        current_val = current_price * shares
+                        diff_1d = current_val - (prev_1d_price * shares)
+                        diff_1w = current_val - (prev_1w_price * shares)
+                        diff_1m = current_val - (prev_1m_price * shares)
+
+                        st.markdown(f'<div style="font-size:1.0rem; margin-bottom:8px;"><b>持ち株数:</b> {shares:,.0f} 株</div>', unsafe_allow_html=True)
+                        
+                        def __sm(lbl, val):
+                            return f'<div style="line-height:1.2;"><div style="font-size:0.9rem; color:gray;">{lbl}</div><div style="font-size:1.2rem; font-weight:bold;">{val}</div></div>'
+                        
+                        val_cols = st.columns(4)
+                        val_cols[0].markdown(__sm("現在の評価額", f"¥ {current_val:,.0f}"), unsafe_allow_html=True)
+                        val_cols[1].markdown(__sm("前日比", f"¥ {diff_1d:+,.0f}"), unsafe_allow_html=True)
+                        val_cols[2].markdown(__sm("先週比", f"¥ {diff_1w:+,.0f}"), unsafe_allow_html=True)
+                        val_cols[3].markdown(__sm("先月比", f"¥ {diff_1m:+,.0f}"), unsafe_allow_html=True)
+                        st.divider()
                     
                     end_date = hist.index.max()
                     start_date = end_date - pd.DateOffset(years=1)
